@@ -51,3 +51,14 @@ jobs:
         with:
           name: cyclonedx-sbom
           path: sbom.cdx.json
+  custom-sast-gate:
+    name: Custom SAST Rule (Semgrep)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Custom Semgrep Rules
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/src" \
+            semgrep/semgrep semgrep scan \
+            --config /src/.semgrep/ \
+            --error /src
