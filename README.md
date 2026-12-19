@@ -1,162 +1,57 @@
-# NodeGoat
+# Shift-Left DevSecOps Pipeline — OWASP NodeGoat Lab
 
-Being lightweight, fast, and scalable, Node.js is becoming a widely adopted platform for developing web applications. This project provides an environment to learn how OWASP Top 10 security risks apply to web applications developed using Node.js and how to effectively address them.
+An automated, zero-cost **Shift-Left Application Security (DevSecOps)** pipeline built on GitHub Actions for an intentionally vulnerable Node.js application (OWASP NodeGoat).
 
-## Getting Started
+Rather than relying on late-stage manual scanning, this repository demonstrates how to embed automated security guardrails directly into the Pull Request (PR) workflow—catching hardcoded secrets, OWASP Top 10 vulnerabilities, third-party CVEs, and custom anti-patterns before code reaches `master`.
 
-OWASP Top 10 for Node.js web applications:
+---
 
-### Know it!
+## Pipeline Architecture
 
-This application bundled a tutorial page that explains the OWASP Top 10 vulnerabilities and how to fix them.
+Every `push` and `pull_request` targeting `master` triggers four parallel security gates defined in [`.github/workflows/devsecops.yml`](.github/workflows/devsecops.yml):
 
-Once the application is running, you can access the tutorial page at [http://localhost:4000/tutorial](http://localhost:4000/tutorial) (or the port you have configured).
+| Gate | Tool | Security Control | Enforcement Mode |
+| :--- | :--- | :--- | :--- |
+| **1. Secret Scanning** | **Gitleaks** (Docker) | Scans full git commit history (`fetch-depth: 0`) for leaked API keys, tokens, and credentials | **Blocking** (`--exit-code 1`) |
+| **2. SAST (Baseline)** | **Semgrep** (`p/owasp-top-ten`) | Static analysis for injection flaws, XSS, insecure crypto, and OWASP Top 10 patterns | **Blocking** (`--error`) |
+| **3. Custom SAST Guardrail** | **Semgrep** (`.semgrep/`) | Enforces organization-specific secure coding standards on every PR | **Blocking** (`--error`) |
+| **4. SCA & Supply Chain** | **Trivy** (Docker) + **Syft** | Scans dependencies for `HIGH`/`CRITICAL` CVEs and exports a **CycloneDX JSON SBOM** artifact | **Audit** (`--exit-code 0`) |
 
-### Do it!
+> **Supply-Chain Hardening Note:** Core scanners (Gitleaks, Semgrep, Trivy) are executed directly via official container images rather than unverified third-party GitHub Action wrappers, reducing CI/CD dependency risk.
 
-[A Vulnerable Node.js App for Ninjas](http://nodegoat.herokuapp.com/) to exploit, toast, and fix. You may like to [set up your own copy](#how-to-set-up-your-copy-of-nodegoat) of the app to fix and test vulnerabilities. Hint: Look for comments in the source code.
+---
 
-##### Default user accounts
+## Custom Semgrep Rule: Blocking Hardcoded JWT Secrets
 
-The database comes pre-populated with these user accounts created as part of the seed data -
-* Admin Account - u:`admin` p:`Admin_123`
-* User Accounts (u:`user1` p:`User1_123`), (u:`user2` p:`User2_123`)
-* New users can also be added using the sign-up page.
+Out-of-the-box scanners generate noise; custom rules enforce high-signal, zero-false-positive guardrails tailored to an engineering team's stack.
 
-## How to Set Up Your Copy of NodeGoat
+* **Rule File:** [`.semgrep/custom-jwt-rule.yml`](.semgrep/custom-jwt-rule.yml)
+* **Target:** Detects hardcoded string literals passed as signing secrets to `jwt.sign()` while explicitly allowing environment variables (`process.env.*`).
+* **Mapping:** `OWASP A02:2021 – Cryptographic Failures` | `CWE-798: Use of Hard-coded Credentials`
 
-### OPTION 1 - Run NodeGoat on your machine
+### Developer Feedback Loop (Red → Green PR Proof)
 
-1) Install [Node.js](http://nodejs.org/) - NodeGoat requires Node v8 or above
+1. **Vulnerable PR Blocked (Red):** A feature branch (`test/insecure-jwt`) introduced `test-jwt-auth.js` containing a hardcoded JWT signing secret. The `Custom SAST Rule (Semgrep)` job failed the PR and pointed directly to the offending line.
+   * *(Replace this line with your screenshot of the Red PR check / Semgrep log)*
+2. **Remediated PR Passed (Green):** Replacing the hardcoded string with `process.env.JWT_SECRET` on the same branch automatically re-triggered the pipeline, flipped the check to green, and allowed the PR to merge cleanly.
+   * *(Replace this line with your screenshot of the Green PR check)*
 
-2) Clone the github repository:
-   ```
-   git clone https://github.com/OWASP/NodeGoat.git
-   ```
+---
 
-3) Go to the directory:
-   ```
-   cd NodeGoat
-   ```
+## Production Rollout & Developer Velocity Strategy
 
-4) Install node packages:
-   ```
-   npm install
-   ```
+Rolling out CI/CD security on a legacy codebase requires balancing risk reduction with engineering velocity:
 
-5) Set up MongoDB. You can either install MongoDB locally or create a remote instance:
+1. **Audit Before Enforcing:** Third-party dependency scanning (Trivy SCA) starts in **audit mode (`--exit-code 0`)** to inventory existing technical debt without halting releases. Once baseline CVEs are triaged, enforcement flips to blocking on *new* `CRITICAL`/`HIGH` vulnerabilities.
+2. **Baseline Suppression for Legacy Secrets:** Initial Gitleaks runs flagged 5 pre-existing secrets in NodeGoat's history. In production, active credentials are rotated immediately, while verified test/dummy fixtures are baselined via `.gitleaksignore` fingerprints so the gate only blocks newly introduced leaks.
+3. **False-Positive Governance:** Exceptions are handled transparently via `.semgrepignore` or inline `// nosemgrep` comments paired with a mandatory justification and security review.
+4. **Continuous SBOM Inventory:** Every workflow run uploads `cyclonedx-sbom` (`sbom.cdx.json`) as a build artifact. When a new zero-day (e.g., Log4Shell or a critical npm CVE) drops, security teams can query SBOMs across repositories in seconds without triggering full rescans.
 
-   * Using local MongoDB:
-     1) Install [MongoDB Community Server](https://docs.mongodb.com/manual/administration/install-community/)
-     2) Start [mongod](http://docs.mongodb.org/manual/reference/program/mongod/#bin.mongod)
+---
 
-   * Using remote MongoDB instance:
-     1) [Deploy a MongoDB Atlas free tier cluster](https://docs.atlas.mongodb.com/tutorial/deploy-free-tier-cluster/) (M0 Sandbox)
-     2) [Enable network access](https://docs.atlas.mongodb.com/security/add-ip-address-to-list/) to the cluster from your current IP address
-     3) [Add a database user](https://docs.atlas.mongodb.com/tutorial/create-mongodb-user-for-cluster/) to the cluster
-     4) Set the `MONGODB_URI` environment variable to the connection string of your cluster, which can be viewed in the cluster's
-        [connect dialog](https://docs.atlas.mongodb.com/tutorial/connect-to-your-cluster/#connect-to-your-atlas-cluster). Select "Connect your application",
-        set the driver to "Node.js" and the version to "2.2.12 or later". This will give a connection string in the form:
-        ```
-        mongodb://<username>:<password>@<cluster>/<dbname>?ssl=true&replicaSet=<rsname>&authSource=admin&retryWrites=true&w=majority
-        ```
-        The `<username>` and `<password>` fields need filling in with the details of the database user added earlier. The `<dbname>` field sets the name of the
-        database nodegoat will use in the cluster (eg "nodegoat"). The other fields will already be filled in with the correct details for your cluster.
+## Key Takeaways & Skills Demonstrated
 
-6) Populate MongoDB with the seed data required for the app:
-   ```
-   npm run db:seed
-   ```
-   By default this will use the "development" configuration, but the desired config can be passed as an argument if required.
-
-7) Start the server. You can run the server using node or nodemon:
-   * Start the server with node. This starts the NodeGoat application at [http://localhost:4000/](http://localhost:4000/):
-     ```
-     npm start
-     ```
-   * Start the server with nodemon, which will automatically restart the application when you make any changes. This starts the NodeGoat application at [http://localhost:5000/](http://localhost:5000/):
-     ```
-     npm run dev
-     ```
-
-#### Customizing the Default Application Configuration
-
-By default the application will be hosted on port 4000 and will connect to a MongoDB instance at localhost:27017. To change this set the environment variables `PORT` and `MONGODB_URI`.
-
-Other settings can be changed by updating the [config file](https://github.com/OWASP/NodeGoat/blob/master/config/env/all.js).
-
-### OPTION 2 - Run NodeGoat on Docker
-
-The repo includes the Dockerfile and docker-compose.yml necessary to set up the app and db instance, then connect them together.
-
-1) Install [docker](https://docs.docker.com/installation/) and [docker compose](https://docs.docker.com/compose/install/) 
-
-2) Clone the github repository:
-   ```
-   git clone https://github.com/OWASP/NodeGoat.git
-   ```
-
-3) Go to the directory:
-   ```
-   cd NodeGoat
-   ```
-
-4) Build the images:
-   ```
-   docker-compose build
-   ```
-
-5) Run the app, this starts the NodeGoat application at http://localhost:4000/:
-   ```
-   docker-compose up
-   ```
-
-### OPTION 3 - Deploy to Heroku
-
-This option uses a free ($0/month) Heroku node server.
-
-Though not essential, it is recommended that you fork this repository and deploy the forked repo.
-This will allow you to fix vulnerabilities in your own forked version, then deploy and test it on Heroku.
-
-1) Set up a publicly accessible MongoDB instance:
-   1) [Deploy a MongoDB Atlas free tier cluster](https://docs.atlas.mongodb.com/tutorial/deploy-free-tier-cluster/) (M0 Sandbox)
-   2) [Enable network access](https://docs.atlas.mongodb.com/security/ip-access-list/#add-ip-access-list-entries) to the cluster from anywhere (CIDR range 0.0.0.0/0)
-   3) [Add a database user](https://docs.atlas.mongodb.com/tutorial/create-mongodb-user-for-cluster/) to the cluster
-
-2) Deploy NodeGoat to Heroku by clicking the button below:
-
-   [![Deploy](https://www.herokucdn.com/deploy/button.png)](https://heroku.com/deploy)
-
-   In the Create New App dialog, set the `MONGODB_URI` config var to the connection string of your MongoDB Atlas cluster.
-   This can be viewed in the cluster's [connect dialog](https://docs.atlas.mongodb.com/tutorial/connect-to-your-cluster/#connect-to-your-atlas-cluster).
-   Select "Connect your application", set the driver to "Node.js" and the version to "2.2.12 or later".
-   This will give a connection string in the form:
-   ```
-   mongodb://<username>:<password>@<cluster>/<dbname>?ssl=true&replicaSet=<rsname>&authSource=admin&retryWrites=true&w=majority
-   ```
-   The `<username>` and `<password>` fields need filling in with the details of the database user added earlier. The `<dbname>` field sets the name of the
-   database nodegoat will use in the cluster (eg "nodegoat"). The other fields will already be filled in with the correct details for your cluster.
-
-## Report bugs, Feedback, Comments
-
-*  Open a new [issue](https://github.com/OWASP/NodeGoat/issues) or contact team by joining chat at [Slack](https://owasp.slack.com/messages/project-nodegoat/) or [![Join the chat at https://gitter.im/OWASP/NodeGoat](https://badges.gitter.im/Join%20Chat.svg)](https://gitter.im/OWASP/NodeGoat?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
-
-## Contributing
-
-Please Follow [the contributing guide](CONTRIBUTING.md)
-
-## Code Of Conduct (CoC)
-
-This project is bound by a [Code of Conduct](CODE_OF_CONDUCT.md).
-
-## Contributors
-
-Here are the amazing [contributors](https://github.com/OWASP/NodeGoat/graphs/contributors) to the NodeGoat project.
-
-## Supports
-
-- Thanks to JetBrains for providing licenses to fantastic [WebStorm IDE](https://www.jetbrains.com/webstorm/) to build this project.
-
-## License
-
-Code licensed under the [Apache License v2.0.](http://www.apache.org/licenses/LICENSE-2.0)
+* **Shift-Left CI/CD Engineering:** GitHub Actions workflow design, parallel job execution, and artifact management.
+* **Custom SAST Authoring:** Writing pattern-based Semgrep rules with `pattern-not` exclusions to eliminate false positives.
+* **Software Supply Chain Security:** Automated SCA triage and CycloneDX SBOM generation.
+* **AppSec Program Thinking:** Phased audit-to-enforce rollouts that protect production without breaking developer velocity.
