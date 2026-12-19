@@ -1,0 +1,13 @@
+rules:
+  - id: hardcoded-jwt-secret
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >
+      Hardcoded JWT secret detected. Load signing keys from environment
+      variables or a secrets manager instead of source code.
+    patterns:
+      - pattern: jwt.sign($PAYLOAD, "...", ...)
+      - pattern-not: jwt.sign($PAYLOAD, process.env.$VAR, ...)
+    metadata:
+      owasp: "A02:2021 - Cryptographic Failures"
+      cwe: "CWE-798: Use of Hard-coded Credentials"
