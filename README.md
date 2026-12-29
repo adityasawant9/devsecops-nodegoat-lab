@@ -55,3 +55,14 @@ Rolling out CI/CD security on a legacy codebase requires balancing risk reductio
 * **Custom SAST Authoring:** Writing pattern-based Semgrep rules with `pattern-not` exclusions to eliminate false positives.
 * **Software Supply Chain Security:** Automated SCA triage and CycloneDX SBOM generation.
 * **AppSec Program Thinking:** Phased audit-to-enforce rollouts that protect production without breaking developer velocity.
+
+---
+
+## Architecture Threat Model (STRIDE)
+
+Built using **OWASP Threat Dragon** following Adam Shostack's 4-Question Framework across two trust boundaries (**Application Server Zone** and **Internal Data Zone**).
+
+![NodeGoat STRIDE Data Flow Diagram](threat-models/nodegoat-stride-dfd.png)
+
+* **Coverage:** 8 engineering-level threats spanning all six STRIDE categories (`Spoofing`, `Tampering`, `Repudiation`, `Information Disclosure`, `Denial of Service`, `Elevation of Privilege`).
+* **Artifacts:** [Full Threat Model Report (PDF)](threat-models/nodegoat-stride-report.pdf) | [Threat Dragon Source (JSON)](threat-models/NodeGoat%20Web%20%26%20API%20Threat%20Model.json)
